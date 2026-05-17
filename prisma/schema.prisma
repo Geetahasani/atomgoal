@@ -1,0 +1,280 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  EMPLOYEE
+  MANAGER
+  ADMIN
+}
+
+enum GoalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REVISION_REQUESTED
+  LOCKED
+}
+
+enum UnitOfMeasure {
+  NUMERIC_MIN
+  NUMERIC_MAX
+  PERCENTAGE
+  TIMELINE
+  ZERO_BASED
+}
+
+enum CheckInStatus {
+  NOT_STARTED
+  ON_TRACK
+  AT_RISK
+  COMPLETED
+}
+
+enum NotificationType {
+  APPROVAL
+  REJECTION
+  REMINDER
+  FEEDBACK
+  ESCALATION
+  SYSTEM
+}
+
+enum EscalationStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+model Department {
+  id          String       @id @default(cuid())
+  name        String       @unique
+  description String?
+  teams       Team[]
+  users       User[]
+  sharedGoals SharedGoal[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Team {
+  id           String     @id @default(cuid())
+  name         String
+  departmentId String
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  users        User[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([name, departmentId])
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  email              String         @unique
+  name               String
+  title              String
+  role               Role
+  avatar             String?
+  passwordHash       String
+  departmentId       String?
+  department         Department?    @relation(fields: [departmentId], references: [id])
+  teamId             String?
+  team               Team?          @relation(fields: [teamId], references: [id])
+  managerId          String?
+  manager            User?          @relation("ManagerReports", fields: [managerId], references: [id])
+  reports            User[]         @relation("ManagerReports")
+  goals              Goal[]         @relation("OwnerGoals")
+  assignedShared     SharedGoalAssignment[]
+  authoredComments   Comment[]
+  notifications      Notification[]
+  createdAuditLogs   AuditLog[]     @relation("ActorAuditLogs")
+  escalations        Escalation[]   @relation("EscalatedUser")
+  managedEscalations Escalation[]   @relation("EscalatedManager")
+  sessions           Session[]
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model Goal {
+  id             String        @id @default(cuid())
+  ownerId        String
+  owner          User          @relation("OwnerGoals", fields: [ownerId], references: [id], onDelete: Cascade)
+  sharedGoalId   String?
+  sharedGoal     SharedGoal?   @relation(fields: [sharedGoalId], references: [id])
+  title          String
+  description    String
+  thrustArea     String
+  uom            UnitOfMeasure
+  targetValue    Float
+  weightage      Int
+  deadline       DateTime
+  order          Int
+  status         GoalStatus    @default(DRAFT)
+  clarityScore   Int           @default(72)
+  riskScore      Int           @default(24)
+  lockedAt       DateTime?
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  rejectedReason String?
+  managerComment String?
+  attachments    Attachment[]
+  updates        GoalUpdate[]
+  checkIns       CheckIn[]
+  comments       Comment[]
+  auditLogs      AuditLog[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([ownerId, status])
+  @@index([sharedGoalId])
+}
+
+model SharedGoal {
+  id            String                 @id @default(cuid())
+  title         String
+  description   String
+  thrustArea    String
+  uom           UnitOfMeasure
+  targetValue   Float
+  deadline      DateTime
+  departmentId  String
+  department    Department             @relation(fields: [departmentId], references: [id])
+  createdById   String
+  assignments   SharedGoalAssignment[]
+  goals         Goal[]
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+}
+
+model SharedGoalAssignment {
+  id           String     @id @default(cuid())
+  sharedGoalId String
+  sharedGoal   SharedGoal @relation(fields: [sharedGoalId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  weightage    Int
+  createdAt    DateTime   @default(now())
+
+  @@unique([sharedGoalId, userId])
+}
+
+model GoalUpdate {
+  id          String        @id @default(cuid())
+  goalId      String
+  goal        Goal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  quarter     Int
+  achievement Float
+  progress    Float
+  status      CheckInStatus
+  confidence  Int
+  blockers    String?
+  createdAt   DateTime      @default(now())
+
+  @@index([goalId, quarter])
+}
+
+model CheckIn {
+  id             String        @id @default(cuid())
+  goalId         String
+  goal           Goal          @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  quarter        Int
+  achievement    Float
+  status         CheckInStatus
+  confidence     Int
+  blockers       String?
+  employeeNote   String?
+  managerRating  Int?
+  managerFeedback String?
+  reviewedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([goalId, quarter])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  mentions  String[]
+  reactions Json?
+  createdAt DateTime @default(now())
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  fileName  String
+  fileUrl   String
+  fileType  String
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  readAt    DateTime?
+  actionUrl String?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  actor      User     @relation("ActorAuditLogs", fields: [actorId], references: [id])
+  entityType String
+  entityId   String
+  action     String
+  oldValue   Json?
+  newValue   Json?
+  goalId     String?
+  goal       Goal?    @relation(fields: [goalId], references: [id])
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model Escalation {
+  id          String           @id @default(cuid())
+  userId      String
+  user        User             @relation("EscalatedUser", fields: [userId], references: [id], onDelete: Cascade)
+  managerId   String?
+  manager     User?            @relation("EscalatedManager", fields: [managerId], references: [id])
+  reason      String
+  level       Int              @default(1)
+  status      EscalationStatus @default(OPEN)
+  dueAt       DateTime
+  resolvedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, dueAt])
+}
